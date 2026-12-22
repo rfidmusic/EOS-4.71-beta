@@ -186,7 +186,7 @@ impl eframe::App for App {
             ui.strong("2. Version");
             ui.horizontal(|ui| {
                 let before = self.version;
-                ui.radio_value(&mut self.version, Version::Build4, "EOS 4.71-beta2 build 4 (test: RFX pan fix, RFX probe)");
+                ui.radio_value(&mut self.version, Version::Build4, "EOS 4.71-beta2 build 4 r2 (corrected RFX pan, RFX probe)");
                 ui.radio_value(&mut self.version, Version::LfoCk, "EOS 4.71-beta2 b3+LfoCk");
                 ui.radio_value(&mut self.version, Version::Build3, "EOS 4.71-beta2 build 3 (latest)");
                 ui.radio_value(&mut self.version, Version::Beta2, "Build 2");

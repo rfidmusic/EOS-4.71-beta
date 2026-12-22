@@ -24,9 +24,8 @@ Tick loop-shift glide: 0x5FECA jsr shift_t, 0x5FED0..0x5FEED -> patches/slpscn/s
 destination 58 renamed SLpScn -> WTScan (same length, in place);
 HP2/HP4/Contrary BP word 9 lowered with Q (patches/hpgain/hpgain.s, K in descriptor byte 15);
 pan table 0x61590 entries 63/64 -322/-311 -> -316/-316: centre pan balanced (was 1 step = ~0.24 dB right-heavy).
-RFX pan table 0x10E794 (stock: a copy of 0x61590, but indexing 0x10E504's 0.375 dB steps, so centre was -7.5 dB and
-one step right-heavy) -> the fixed main law scaled to RFX units, (t * 105) >> 8, entry 0 kept -4096 (silent): hard pan
-0 dB as before, centre -3.0 dB both sides, matching the main outputs (notes/rfx_mix.md).
+RFX pan table 0x10E794 (stock: a copy of the stock 0x61590, one step right-heavy at centre) -> a copy of the fixed
+0x61590: centre balanced, same law as the main outputs (both about 0.38 dB per step; notes/rfx_mix.md).
 """
 import json, os, struct, subprocess, sys, tempfile, zlib
 
@@ -243,8 +242,7 @@ def build(base, out, probe=False, slew=True, origfilt=False, name=None, nfz=0):
     struct.pack_into('>I', img, PM_PB - BASE, syms['pm_B'])
     img[SCN_NAME - BASE:SCN_NAME - BASE + 7] = b'WTScan\0'
     struct.pack_into('>hh', img, PAN_TAB + 126 - BASE, *PAN_FIX[1])
-    main = struct.unpack('>128h', img[PAN_TAB - BASE:PAN_TAB + 256 - BASE])
-    struct.pack_into('>128h', img, RFX_PAN - BASE, *[-4096 if i == 0 else (t * 105) >> 8 for i, t in enumerate(main)])
+    img[RFX_PAN - BASE:RFX_PAN + 256 - BASE] = img[PAN_TAB - BASE:PAN_TAB + 256 - BASE]
     img[HPG_CF - BASE:HPG_CF - BASE + 10] = bytes.fromhex('4eb9') + struct.pack('>I', syms['hg_cf']) + bytes.fromhex('4e714e71')
     img[HPG_PQ - BASE:HPG_PQ - BASE + 6] = bytes.fromhex('4eb9') + struct.pack('>I', syms['hg_pq'])
     for a, k in HPG_K.items():

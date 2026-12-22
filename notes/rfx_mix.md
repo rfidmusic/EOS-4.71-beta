@@ -29,6 +29,21 @@ RFX-32, Bus1 → Sub Out 1, preset with a dry mono voice, EOS 4.71-beta2 b3+LfoC
 | `0x614F8`, `0x61990`, `0x61528` | Bus maps | 0, 2, 3, 4, 5, 6, 7, 10–15; [0, 1]; 15, 1 |
 | `0x10F10C` (±128 words), `0x10EE0C`, `0x10ED0A` | Monotonic | Yes |
 
+## Correction (2026-12-22): finding 1 below is wrong
+The stock RFX pan law is not too steep. It matches the main outputs, and build 4's change made it different.
+- The "about 0.15 dB per unit" for the main chip was an assumption, never measured. Measured on the main outputs
+  (E4 without an RFX, `tools/hw_pan_levels.py`, `recordings/pan_rfxb15_norfx/levels.json`): **0.38 dB per step**. Centre is
+  7.1-7.8 dB below hard left/right at voice volumes +10, 0, -12 and -24. 0.15 dB per step misses by up to 22 dB.
+- The beta2 run of 2026-10-22 (`hw/pan_beta2/voice`) already showed 7.3-7.5 dB at centre.
+- Issue #5 (RFX unit, stock RFX table) gives the same curve as our main outputs: L-R +18.81 / +8.63 / +4.14 dB at
+  -32 / -16 / -8, against +18.89 / +8.66 / +3.87.
+- Issue #10 (RFX unit, build 4): +7.92 / +3.38 / +1.51. So build 4 makes centre about 4.3 dB louder on RFX voices and
+  pan positions between centre and hard much narrower than on the main outputs.
+- Finding 2 (centre one step right-heavy) still stands. The matching fix is a copy of the fixed main table
+  `0x61590` (entries 63/64 = -316) at `0x10E794`, without the 105/256 scaling.
+- The stock run of 2026-10-18 showed only 3.9 dB. It was a loud preset; a gain limit is the likely reason (no
+  distortion in the recording), not proven.
+
 ## Findings
 
 1. **The RFX pan law is about 2.5× too steep (stock E-mu bug).** `0x10E794` is a copy of the main chip's sine-law

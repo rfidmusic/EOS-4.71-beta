@@ -31,7 +31,17 @@
   10,101-character URL, which GitHub refused). The header and verdicts always go in; probe lines, measurement rows and
   notes go in while they fit. When something is left out, the issue asks for the saved folder to be attached.
 
-## EOS 4.71-beta2 build 4 (released; Latest since 2026-11-07)
+## EOS 4.71-beta2 build 4 (released; Latest since 2026-11-07; r2 on 2026-12-22)
+
+**r2 (2026-12-22): the RFX pan curve is corrected.** Header name **EOS 4.71-b2 build 4 r2**, image checksum `0885e602`.
+The first build 4 changed the RFX pan curve to 3 dB down at centre, to match the main outputs. That was a mistake: the
+main outputs had not been measured. They are about 7.3 dB down at centre (0.38 dB per table step, at four volumes),
+which is what EOS 4.70's RFX curve already gave (issue #5). r2 uses the main outputs' table for the RFX, so the curve is
+E-mu's again and only the 0.375 dB centre offset is fixed. On an RFX card, centred voices are about 4 dB quieter than in
+the first build 4, and pan positions between centre and hard are wider. Units without an RFX card: no change.
+Nothing else differs from the first build 4. Checked in the emulator; not yet measured on an RFX card.
+
+The rest of this section describes the first build 4.
 
 Header name **EOS 4.71-beta2 build 4**, image checksum `0885ece0`. Contains b3+LfoCk (below, PR #8), the RFX pan
 fix and an RFX probe for the pan test. Built by `tools/build_b4.py`; the flasher patch is
@@ -44,7 +54,7 @@ emulator:
 
 Not yet run on hardware.
 
-### Fixed: pan on the RFX card
+### Fixed: pan on the RFX card (wrong, corrected in r2 above)
 - Voices sent to the RFX card used a pan law about 2.5 times too steep, a stock EOS 4.70 bug. Centre was 7.5 dB
   down on each side instead of 3 dB, and 0.375 dB louder on the right.
 - The RFX pan table now follows the same law as the main outputs: 0 dB at hard pan and 3 dB down on both sides at
