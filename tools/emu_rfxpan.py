@@ -4,7 +4,7 @@ images for every pan (-64..63) and a range of send levels, and checks the four s
 
 usage: emu_rfxpan.py REF.bin NEW.bin      (REF = build 3, stock 0x10E794; NEW = with the RFX pan fix)
 Each image's output must equal the model of 0x10E280 with that image's own 0x10E794 (so the code reads the table as
-traced), and NEW at full send must give hard pan 0 dB / far side silent and centre -3.0 dB on both sides.
+traced), and NEW at full send must give hard pan 0 dB / far side silent and centre -7.125 dB on both sides, as on the main outputs.
 """
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -76,7 +76,7 @@ def main():
         for p in (-64, 0, 63):
             print(f'  pan {p:>3}: L {db(img, p)[0]} dB, R {db(img, p)[1]} dB')
     new = open(sys.argv[2], 'rb').read()
-    want = {-64: [0.0, None], 0: [-3.0, -3.0], 63: [None, 0.0]}
+    want = {-64: [0.0, None], 0: [-7.125, -7.125], 63: [None, 0.0]}
     for p, w in want.items():
         if db(new, p) != w:
             print(f'NEW pan {p}: {db(new, p)} != {w}'); ok = False

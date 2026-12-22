@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EOS 4.71-beta2 build 4: b3+LfoCk (tools/build_lfock.py, PR #8) with the RFX pan fix (build_beta2.py RFX_PAN)
+"""EOS 4.71-beta2 build 4 (r2: RFX pan table corrected): b3+LfoCk (tools/build_lfock.py, PR #8) with the RFX pan fix (build_beta2.py RFX_PAN)
 and the RFX probe on SysEx parameter 195 (patches/rfxprobe/rfxprobe.s, notes/rfx_bugs.md).
 
 usage: build_b4.py BETA1.bin OUT.bin      (BETA1 = build/eos471_beta.bin)
@@ -19,7 +19,7 @@ ROOT = os.path.dirname(HERE)
 XP = os.path.join(ROOT, 'patches', 'rfxprobe')
 BIN = '/opt/homebrew/bin/'
 BASE = 0x20000
-NAME = b'EOS 4.71-beta2 build 4'
+NAME = b'EOS 4.71-b2 build 4 r2'
 DESC = 0x25AF4                     # SysEx parameter 195
 XP_RANGE = (0, 191)
 

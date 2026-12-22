@@ -186,9 +186,9 @@ impl eframe::App for App {
             ui.strong("2. Version");
             ui.horizontal(|ui| {
                 let before = self.version;
-                ui.radio_value(&mut self.version, Version::Build4, "EOS 4.71-beta2 build 4 (test: RFX pan fix, RFX probe)");
+                ui.radio_value(&mut self.version, Version::Build4, "EOS 4.71-beta2 build 4 r2 (corrected RFX pan, RFX probe)");
                 ui.radio_value(&mut self.version, Version::RfxB15, "Build 4 RfxB15 r2 (RFX owners: card FPGA test)")
-                    .on_hover_text("Build 4 with a changed RFX-32 FPGA image and the corrected RFX pan curve, for the RFX pan glide test (issue #15). \
+                    .on_hover_text("Build 4 r2 with a changed RFX-32 FPGA image, for the RFX pan glide test (issue #15). \
                                     Never run on a real card before. For that test only: go back to build 4 afterwards.");
                 ui.radio_value(&mut self.version, Version::LfoCk, "EOS 4.71-beta2 b3+LfoCk");
                 ui.radio_value(&mut self.version, Version::Build3, "EOS 4.71-beta2 build 3 (latest)");
