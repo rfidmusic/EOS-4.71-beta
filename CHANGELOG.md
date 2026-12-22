@@ -3,9 +3,13 @@
 ## EOS 4.71-beta2 b4 RfxB15 (test build, pre-release rfxb15-test1)
 
 - Build 4 with a changed RFX-32 FPGA image, for the RFX pan glide test (issue #15). `tools/build_b4rfx15.py`; patch
-  `apps/eos-core/data/eos471beta2b4rfx15.e4p` (EOS Flasher: "Build 4 RfxB15"). Image checksum `0885f0be`.
+  `apps/eos-core/data/eos471beta2b4rfx15.e4p` (EOS Flasher: "Build 4 RfxB15"). Image checksum `0885e9e0` (r2).
 - The card's FPGA forces data bit 15 to 0 on writes to the voice send registers. EOS sets that bit only at note-on.
   No EOS code changes; 34 bytes of the FPGA image differ.
+- r2 (name on the E4: "EOS 4.71-b2 b4 RfxB15 r2") corrects the RFX pan curve. Build 4 had changed it to 3 dB down at
+  centre to match the main outputs, but the main outputs measure 7.3 dB down (0.38 dB per table step), which is what
+  EOS 4.70's RFX table already gave (issue #5). r2 uses the main outputs' table, with its centre fix, for the RFX too.
+  The first RfxB15 (checksum `0885f0be`) had build 4's curve.
 - Logic simulation only: not yet run on a card. Not for release.
 
 ## EOS Pan Test v0.4.4 (in the build 4 release)

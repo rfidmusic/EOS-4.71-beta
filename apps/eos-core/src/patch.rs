@@ -21,7 +21,7 @@ pub const BUILD3: &[u8] = include_bytes!("../data/eos471beta2b3.e4p");
 pub const LFOCK: &[u8] = include_bytes!("../data/eos471b3lfock.e4p");
 /// EOS 4.71-beta2 build 4: b3+LfoCk, the RFX pan fix and the RFX probe. Version 2 format.
 pub const BUILD4: &[u8] = include_bytes!("../data/eos471beta2b4.e4p");
-/// Build 4 with a changed RFX-32 FPGA image (RFX pan glide test, issue #15; tools/build_b4rfx15.py). Version 2 format.
+/// Build 4 with a changed RFX-32 FPGA image and the corrected RFX pan curve (RFX pan glide test, issue #15; tools/build_b4rfx15.py). Version 2 format.
 pub const RFXB15: &[u8] = include_bytes!("../data/eos471beta2b4rfx15.e4p");
 
 /// Which OS to build from the user's EOS 4.70.
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(c.name, "EOS 4.71-beta2 build 3");
         assert_eq!(d.name, "EOS 4.71-beta2 b3+LfoCk");
         assert_eq!(e.name, "EOS 4.71-beta2 build 4");
-        assert_eq!(f.name, "EOS 4.71-beta2 b4 RfxB15");
+        assert_eq!(f.name, "EOS 4.71-b2 b4 RfxB15 r2");
         for p in [&a, &b, &c, &d, &e, &f] {
             let mut last = 0;
             for op in &p.ops {
