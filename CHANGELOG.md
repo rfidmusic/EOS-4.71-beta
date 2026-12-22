@@ -1,5 +1,13 @@
 # Changelog: EOS 4.70 → EOS 4.71-beta
 
+## EOS 4.71-beta2 b4 RfxB15 (test build, pre-release rfxb15-test1)
+
+- Build 4 with a changed RFX-32 FPGA image, for the RFX pan glide test (issue #15). `tools/build_b4rfx15.py`; patch
+  `apps/eos-core/data/eos471beta2b4rfx15.e4p` (EOS Flasher: "Build 4 RfxB15"). Image checksum `0885f0be`.
+- The card's FPGA forces data bit 15 to 0 on writes to the voice send registers. EOS sets that bit only at note-on.
+  No EOS code changes; 34 bytes of the FPGA image differ.
+- Logic simulation only: not yet run on a card. Not for release.
+
 ## EOS Pan Test v0.4.4 (in the build 4 release)
 
 - EOS Pan Test v0.4.4: the saved WAVs keep only the measured inputs (issue #13: a 196-channel MADIface made
