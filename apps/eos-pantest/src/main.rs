@@ -255,6 +255,12 @@ impl eframe::App for App {
                                 .on_hover_text("A preset with a stereo sample (test bank 001): adds a mono-after-stereo phase.");
                         });
                         ui.checkbox(&mut self.cfg.probe, "Read the RFX probe (EOS 4.71-beta2 build 4)");
+                        let modes = ui.checkbox(&mut self.cfg.rfx_modes, "Compare the four RFX repair modes (RfxMode firmware)").on_hover_text(
+                            "Only with the \"EOS 4.71-b2 b4 RfxMode\" test firmware: every phase runs once in each mode (stock, park, \
+                             +0x46, both). The E4 is set back to stock afterwards.");
+                        if modes.changed() && self.cfg.rfx_modes {
+                            self.firmware = RFXMODE_FW.into();
+                        }
                     }
                     ui.horizontal(|ui| {
                         ui.label("Pan values");
@@ -272,7 +278,7 @@ impl eframe::App for App {
                             .selected_text(&self.firmware)
                             .show_ui(ui, |ui| {
                                 for f in ["EOS 4.70", "EOS 4.71-beta", "EOS 4.71-beta2", "EOS 4.71-beta2 build 3", "EOS 4.71-beta2 build 4",
-                                          "other (see notes)"] {
+                                          RFXMODE_FW, "other (see notes)"] {
                                     ui.selectable_value(&mut self.firmware, f.to_string(), f);
                                 }
                             });
@@ -298,7 +304,14 @@ impl eframe::App for App {
                 if ui.add_enabled(!busy && !self.rows.is_empty(), egui::Button::new("Save CSV + WAV…")).clicked() {
                     if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                         match report::save(&dir, &self.rows, &self.takes, &self.firmware, &self.notes, &self.probe) {
-                            Ok(n) => self.log.push(format!("Saved {n} files to {}", dir.display())),
+                            Ok(n) => {
+                                // 24-bit WAVs: 3 bytes per sample plus a 44-byte header
+                                let mb = self.takes.iter().map(|t| t.1.len() * 3 + 44).sum::<usize>() as f64 / 1e6;
+                                self.log.push(format!("Saved {n} files ({mb:.0} MB) to {}", dir.display()));
+                                if mb > 24.0 {
+                                    self.log.push("GitHub takes up to 25 MB per file: zip the rfx_stuck WAVs and the other files separately.".into());
+                                }
+                            }
                             Err(e) => self.log.push(format!("Save failed: {e}")),
                         }
                         self.last_dir = Some(dir);
@@ -351,10 +364,14 @@ impl eframe::App for App {
     }
 }
 
+/// Name of the test firmware with switchable RFX sends (patches/rfxmode), as the E4 shows it
+const RFXMODE_FW: &str = "EOS 4.71-b2 b4 RfxMode";
+
 /// Command-line mode (same test code, no window):
 /// eos-pantest --cli --midi-out NAME [--midi-in NAME] --audio NAME [--pair L,R]... [--tests voice,multi,cc10,rfx]
 ///             [--device-id N] [--channel N] [--program N] [--key N] [--extra-channels 2,3,4]
 ///             [--stuck-program N] [--voices 64|128] [--stuck-notes N] [--stereo-program N] [--no-probe] [--no-load]
+///             [--rfx-modes]                  (RfxMode test firmware only)
 fn cli(args: &[String]) -> Result<(), String> {
     let mut cfg = Config::default();
     let mut i = 0;
@@ -385,6 +402,11 @@ fn cli(args: &[String]) -> Result<(), String> {
             "--stereo-program" => cfg.stereo_program = v.parse().map_err(|_| "stereo program")?,
             "--no-load" => {
                 cfg.load_sound = false;
+                i += 1;
+                continue;
+            }
+            "--rfx-modes" => {
+                cfg.rfx_modes = true;
                 i += 1;
                 continue;
             }

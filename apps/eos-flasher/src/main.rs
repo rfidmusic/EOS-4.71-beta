@@ -187,6 +187,9 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 let before = self.version;
                 ui.radio_value(&mut self.version, Version::Build4, "EOS 4.71-beta2 build 4 r2 (corrected RFX pan, RFX probe)");
+                ui.radio_value(&mut self.version, Version::RfxMode, "Build 4 RfxMode (RFX owners: pan repair test)")
+                    .on_hover_text("Build 4 r2 with four switchable ways of writing the RFX sends, for the RFX pan glide test (issue #15). \
+                                    Never run on a real E4 before. For that test only: go back to build 4 r2 afterwards.");
                 ui.radio_value(&mut self.version, Version::LfoCk, "EOS 4.71-beta2 b3+LfoCk");
                 ui.radio_value(&mut self.version, Version::Build3, "EOS 4.71-beta2 build 3 (latest)");
                 ui.radio_value(&mut self.version, Version::Beta2, "Build 2");

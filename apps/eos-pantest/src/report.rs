@@ -1,7 +1,7 @@
 //! Verdicts, saving (CSV + WAV) and the GitHub issue report.
 
 use crate::audio::DeviceInfo;
-use crate::test::{Config, Row, TestKind, STUCK_DB};
+use crate::test::{Config, Row, mode_label, TestKind, STUCK_DB};
 
 pub const REPO: &str = "rfidmusic/EOS-4.71-beta";
 const HARD_DB: f64 = 60.0; // one side more than 60 dB down = hard panned
@@ -58,12 +58,16 @@ fn stuck_verdicts(rows: &[Row]) -> Vec<String> {
     let rs: Vec<&Row> = rows.iter().filter(|r| r.test == TestKind::RfxStuck).collect();
     let Some(first) = rs.first() else { return vec![] };
     let pair = first.pair;
-    let mut olds: Vec<i32> = rs.iter().map(|r| r.value).collect();
-    olds.dedup();
-    olds.into_iter()
-        .map(|old| {
-            let ph: Vec<&&Row> = rs.iter().filter(|r| r.value == old && r.pair == pair).collect();
-            let from = if old == 100 { "a stereo preset".to_string() } else { format!("Pan {old}") };
+    // phases in run order: (old pan, RFX mode of the RfxMode firmware)
+    let mut phases: Vec<_> = rs.iter().map(|r| (r.value, r.mode)).collect();
+    phases.dedup();
+    phases.into_iter()
+        .map(|(old, mode)| {
+            let ph: Vec<&&Row> = rs.iter().filter(|r| r.value == old && r.mode == mode && r.pair == pair).collect();
+            let mut from = if old == 100 { "a stereo preset".to_string() } else { format!("Pan {old}") };
+            if let Some(m) = mode {
+                from += &format!(" with {}", mode_label(m));
+            }
             // Silence has L-R near 0 dB, so without this check it would read as "centred" (issue #12).
             let silent = ph.iter().filter(|r| [r.l_db, r.r_db, r.a_l_db, r.a_r_db].iter().all(|x| !(*x > SILENT_DB))).count();
             if silent == ph.len() {
@@ -87,10 +91,11 @@ fn stuck_verdicts(rows: &[Row]) -> Vec<String> {
 }
 
 pub fn csv(rows: &[Row]) -> String {
-    let mut s = String::from("test,value,input_l,input_r,l_db,r_db,l_minus_r_db,step,attack_l_db,attack_r_db\n");
+    let mut s = String::from("test,value,input_l,input_r,l_db,r_db,l_minus_r_db,step,attack_l_db,attack_r_db,rfx_mode\n");
     for r in rows {
+        let mode = r.mode.map(|m| m.to_string()).unwrap_or_default();
         s += &format!(
-            "{},{},{},{},{:.2},{:.2},{:.2},{},{:.2},{:.2}\n",
+            "{},{},{},{},{:.2},{:.2},{:.2},{},{:.2},{:.2},{mode}\n",
             r.test.short(),
             r.value,
             r.pair.0 + 1,
@@ -115,10 +120,11 @@ pub fn save(dir: &std::path::Path, rows: &[Row], takes: &[(String, Vec<f32>, usi
         .map_err(|e| e.to_string())?;
     n += 1;
     for (name, data, ch, rate) in takes {
-        let spec = hound::WavSpec { channels: *ch as u16, sample_rate: *rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        // 24-bit PCM (about 144 dB range) instead of 32-bit float: a quarter smaller, still far below the noise floor.
+        let spec = hound::WavSpec { channels: *ch as u16, sample_rate: *rate, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
         let mut w = hound::WavWriter::create(dir.join(format!("{name}.wav")), spec).map_err(|e| e.to_string())?;
         for &s in data {
-            w.write_sample(s).map_err(|e| e.to_string())?;
+            w.write_sample((s.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32).map_err(|e| e.to_string())?;
         }
         w.finalize().map_err(|e| e.to_string())?;
         n += 1;
@@ -187,7 +193,8 @@ pub fn issue_url(rows: &[Row], fw: &str, notes: &str, cfg: &Config, dev: Option<
     if room(&body, head) {
         body += head;
         for (i, r) in rows.iter().enumerate() {
-            let att = if r.test == TestKind::RfxStuck { format!("{} | {:+.2}", r.step, r.a_l_db - r.a_r_db) } else { " | ".into() };
+            let md = r.mode.map(|m| format!(" (mode {m})")).unwrap_or_default();
+            let att = if r.test == TestKind::RfxStuck { format!("{}{md} | {:+.2}", r.step, r.a_l_db - r.a_r_db) } else { " | ".into() };
             let line = format!("| {} | {} | {}/{} | {:.2} | {:.2} | {:+.2} | {att} |\n", r.test.short(), r.value, r.pair.0 + 1, r.pair.1 + 1, r.l_db, r.r_db, r.l_db - r.r_db);
             if !room(&body, &line) {
                 body += &format!("\n(… {} more rows in pan_test.csv)\n", rows.len() - i);
@@ -222,7 +229,7 @@ mod tests {
     use super::*;
 
     fn row(old: i32, step: u32, steady: (f64, f64), attack: (f64, f64)) -> Row {
-        Row { test: TestKind::RfxStuck, value: old, pair: (0, 1), l_db: steady.0, r_db: steady.1, step, a_l_db: attack.0, a_r_db: attack.1 }
+        Row { test: TestKind::RfxStuck, value: old, pair: (0, 1), l_db: steady.0, r_db: steady.1, step, a_l_db: attack.0, a_r_db: attack.1, mode: None }
     }
 
     #[test]
@@ -258,7 +265,7 @@ mod tests {
         // 48 RFX rows + 41 pan rows and 7 long probe lines, as in issue #11 (10,101-character URL in 0.4.0).
         let mut rows: Vec<Row> = (0..48).map(|i| row(-64 + (i / 16) * 64, (i % 16 + 1) as u32, (-98.15, -98.08), (-25.4, -28.4))).collect();
         rows.extend((0..41).map(|i| Row { test: TestKind::VoicePan, value: i - 20, pair: (0, 1), l_db: -28.25, r_db: -97.89,
-                                         step: 0, a_l_db: f64::NAN, a_r_db: f64::NAN }));
+                                         step: 0, a_l_db: f64::NAN, a_r_db: f64::NAN, mode: None }));
         let probe: Vec<String> = (0..7).map(|_| "RFX probe after the fill with voice Pan -64, Pan now 0: E-mu orphan counters 0 / 0 / 0, live orphan partners 0; 128 channels: mono 0 / stereo 0 / partner 0 / unused 128; last RFX pan 0: 39, last RFX pan = -64: 81, not yet written: 0".to_string()).collect();
         let notes = "Emu E4 Platinum inc. RFX-32 — FX engine disabled ✓ ".repeat(40);
         let url = issue_url(&rows, "EOS 4.71-beta2 build 4", &notes, &Config::default(), None, &probe);
@@ -271,9 +278,26 @@ mod tests {
     }
 
     #[test]
+    fn stuck_verdicts_split_by_rfx_mode() {
+        let mut rows = vec![];
+        for (m, att) in [(0, (-15.0, -19.0)), (1, (-15.0, -15.2))] {
+            for old in [-64, 63] {
+                let mut r = row(old, 1, (-15.0, -15.0), att);
+                r.mode = Some(m);
+                rows.push(r);
+            }
+        }
+        let v = stuck_verdicts(&rows);
+        assert_eq!(v.len(), 4, "{v:?}");
+        assert!(v[0].contains("Pan -64 with RFX mode 0 (stock), 1 of 1 notes started off-centre"), "{}", v[0]);
+        assert!(v[3].contains("Pan 63 with RFX mode 1 (park), all 1 notes at Pan 0 centred"), "{}", v[3]);
+        assert!(csv(&rows).lines().nth(3).unwrap().ends_with(",1"));
+    }
+
+    #[test]
     fn csv_has_attack_columns() {
         let c = csv(&[row(-64, 2, (-20.0, -20.0), (-18.0, -40.0))]);
-        assert!(c.starts_with("test,value,input_l,input_r,l_db,r_db,l_minus_r_db,step,attack_l_db,attack_r_db\n"));
+        assert!(c.starts_with("test,value,input_l,input_r,l_db,r_db,l_minus_r_db,step,attack_l_db,attack_r_db,rfx_mode\n"));
         assert!(c.contains("rfx_stuck,-64,1,2,-20.00,-20.00,0.00,2,-18.00,-40.00"));
     }
 }

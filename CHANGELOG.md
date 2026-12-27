@@ -1,5 +1,25 @@
 # Changelog: EOS 4.70 → EOS 4.71-beta
 
+## EOS 4.71-beta2 b4 RfxMode (test build, pre-release rfxmode-test1)
+
+- Build 4 r2 with four ways of writing the RFX sends, switched with SysEx parameter 195, to find a repair for the RFX
+  pan glide (issue #15). `patches/rfxmode/rfxmode.s`, `tools/build_rfxmode.py`; patch
+  `apps/eos-core/data/eos471beta2b4rfxmode.e4p` (EOS Flasher: "Build 4 RfxMode"). Image checksum `0885f9b5`.
+  - 32 stock, also the state after power-on;
+  - 33 park: when a voice ends, its sends move to the centre, so the next note starts from there;
+  - 34 `+0x46`: at note-on, `+0x46 = 1` goes before each send word, as EOS does for the main outputs
+    when a note has a sample start offset;
+  - 35 both.
+- Probe command 17 no longer counts live orphan partners (reads 0). 18 latches the mode for reading.
+- Emulator tests only: not yet run on an E4. Not for release.
+
+## EOS Pan Test v0.4.5 (pre-release rfxmode-test1)
+
+- RFX stuck pan: "Compare the four RFX repair modes" (`--rfx-modes`) runs every phase once in each mode of the RfxMode
+  build and keeps the results apart. New CSV column `rfx_mode`.
+- Saved WAVs are trimmed to the measured part (20 ms before the onset to 1.05 s after it) and are 24-bit instead of
+  32-bit float.
+
 ## EOS Pan Test v0.4.4 (in the build 4 release)
 
 - EOS Pan Test v0.4.4: the saved WAVs keep only the measured inputs (issue #13: a 196-channel MADIface made

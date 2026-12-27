@@ -71,6 +71,17 @@ pub struct Config {
     pub stuck_notes: u32,
     pub stereo_program: i32,
     pub probe: bool,
+    /// RFX send repairs (firmware "EOS 4.71-b2 b4 RfxMode" only): every RFX stuck-pan phase runs once in each of the
+    /// four modes, set before the fill, because parking works when a voice ends.
+    pub rfx_modes: bool,
+}
+
+/// RfxMode firmware: the modes of SysEx parameter 195 = 32 + index (patches/rfxmode)
+pub const RFX_MODES: [&str; 4] = ["stock", "park", "+0x46", "park and +0x46"];
+
+/// "RFX mode 1 (park)"
+pub fn mode_label(m: u8) -> String {
+    format!("RFX mode {m} ({})", RFX_MODES[m as usize])
 }
 
 impl Default for Config {
@@ -96,6 +107,7 @@ impl Default for Config {
             stuck_notes: 16,
             stereo_program: -1,
             probe: true,
+            rfx_modes: false,
         }
     }
 }
@@ -112,6 +124,8 @@ pub struct Row {
     pub step: u32,
     pub a_l_db: f64,
     pub a_r_db: f64,
+    /// RFX stuck pan with a test firmware: the RFX mode of this run
+    pub mode: Option<u8>,
 }
 
 pub enum Event {
@@ -161,6 +175,14 @@ fn selected(d: &[f32], ch: usize, sel: &[usize]) -> (Vec<f32>, usize) {
         }
     }
     (d.chunks_exact(ch).flat_map(|f| keep.iter().map(move |&c| f[c])).collect(), keep.len())
+}
+
+/// The part of a take that is saved: 20 ms before the onset to 1.05 s after it (all the measurements use
+/// onset-0.5 ms .. onset+1 s), measured inputs only. Keeps a full run's WAVs under GitHub's 25 MB attachment limit (issue #14).
+fn kept(d: &[f32], ch: usize, sel: &[usize], on: usize, rate: usize) -> (Vec<f32>, usize) {
+    let frames = d.len() / ch;
+    let (a, b) = (on.saturating_sub(rate / 50).min(frames), (on + rate * 21 / 20).min(frames));
+    selected(&d[a * ch..b * ch], ch, sel)
 }
 
 fn rms(d: &[f32], ch: usize, c: usize, a: usize, b: usize) -> f64 {
@@ -266,7 +288,8 @@ fn run(cfg: &Config, stop: &AtomicBool, tx: &Sender<Event>) -> Result<(), String
         })
         .collect();
     let rate = rec.rate as usize;
-    let stuck_phases = if cfg.tests[3] { if cfg.stereo_program >= 0 { 3 } else { 2 } } else { 0 };
+    let runs: Vec<Option<u8>> = if cfg.rfx_modes { (0..RFX_MODES.len() as u8).map(Some).collect() } else { vec![None] };
+    let stuck_phases = if cfg.tests[3] { (if cfg.stereo_program >= 0 { 3 } else { 2 }) * runs.len() } else { 0 };
     let total = (jobs.len() + stuck_phases) as f32;
     let mut prev: Option<TestKind> = None;
     for (n, &(kind, v)) in jobs.iter().enumerate() {
@@ -310,10 +333,10 @@ fn run(cfg: &Config, stop: &AtomicBool, tx: &Sender<Event>) -> Result<(), String
         let (a, b) = (on + rate * 300 / 1000, on + rate * 1000 / 1000);
         for &(l, r) in &cfg.pairs {
             let row = Row { test: kind, value: v, pair: (l, r), l_db: db(rms(&d, chn, l, a, b)), r_db: db(rms(&d, chn, r, a, b)),
-                            step: 0, a_l_db: f64::NAN, a_r_db: f64::NAN };
+                            step: 0, a_l_db: f64::NAN, a_r_db: f64::NAN, mode: None };
             let _ = tx.send(Event::Row(row));
         }
-        let (d, chn) = selected(&d, chn, &sel);
+        let (d, chn) = kept(&d, chn, &sel, on, rec.rate as usize);
         let _ = tx.send(Event::Take(format!("{}_{v}", kind.short()), d, chn, rec.rate));
         let _ = tx.send(Event::Progress((n + 1) as f32 / total));
     }
@@ -329,12 +352,24 @@ fn run(cfg: &Config, stop: &AtomicBool, tx: &Sender<Event>) -> Result<(), String
             phases.push((100, Some(cfg.stereo_program.clamp(0, 127) as u8)));
         }
         probe_report(&mut rm, cfg, "before the RFX stuck-pan test", None, tx);
-        for (k, &(old, stereo)) in phases.iter().enumerate() {
-            if stop.load(Ordering::Relaxed) {
-                return Err("stopped".into());
+        if cfg.rfx_modes {
+            check_mode_firmware(&mut rm)?;
+            log("RFX repair test: the RfxMode firmware answers.".into());
+        }
+        let mut k = 0;
+        for &mode in &runs {
+            for &(old, stereo) in &phases {
+                if stop.load(Ordering::Relaxed) {
+                    return Err("stopped".into());
+                }
+                let r = stuck_phase(&mut rm, cfg, &chans, &rec, old, stereo, mode, stop, tx);
+                if mode.is_some() {
+                    set_param(&mut rm, NEUTRAL)?; // also after Stop or an error
+                }
+                r?;
+                k += 1;
+                let _ = tx.send(Event::Progress((jobs.len() + k) as f32 / total));
             }
-            stuck_phase(&mut rm, cfg, &chans, &rec, old, stereo, stop, tx)?;
-            let _ = tx.send(Event::Progress((jobs.len() + k + 1) as f32 / total));
         }
         if cfg.stuck_program != cfg.program {
             select_preset(&mut rm, &chans, cfg.program, false)?;
@@ -371,15 +406,19 @@ fn select_preset(rm: &mut Remote, chans: &[u8], program: u8, prepare: bool) -> R
 /// One RFX stuck-pan phase: fill the channels at `old` pan (or with the stereo preset), centre, play single notes.
 #[allow(clippy::too_many_arguments)]
 fn stuck_phase(rm: &mut Remote, cfg: &Config, chans: &[u8], rec: &Recorder, old: i32, stereo: Option<u8>,
-               stop: &AtomicBool, tx: &Sender<Event>) -> Result<(), String> {
+               mode: Option<u8>, stop: &AtomicBool, tx: &Sender<Event>) -> Result<(), String> {
     let log = |s: String| {
         let _ = tx.send(Event::Log(s));
     };
     let c0 = chans[0];
-    let what = match stereo {
+    let mut what = match stereo {
         Some(p) => format!("stereo preset {p}"),
         None => format!("voice Pan {old}"),
     };
+    if let Some(m) = mode {
+        what += &format!(", {}", mode_label(m));
+        set_param(rm, NEUTRAL + m as i32)?;
+    }
     // Fill: hold notes on spread keys until every channel has played (stereo notes take two channels).
     if let Some(p) = stereo {
         rm.short(&[0xC0 | c0, p])?;
@@ -432,7 +471,7 @@ fn stuck_phase(rm: &mut Remote, cfg: &Config, chans: &[u8], rec: &Recorder, old:
         for (i, &(l, r)) in cfg.pairs.iter().enumerate() {
             let row = Row { test: TestKind::RfxStuck, value, pair: (l, r), l_db: db(rms(&d, chn, l, s0, s1)),
                             r_db: db(rms(&d, chn, r, s0, s1)), step, a_l_db: db(rms(&d, chn, l, a0, a1)),
-                            a_r_db: db(rms(&d, chn, r, a0, a1)) };
+                            a_r_db: db(rms(&d, chn, r, a0, a1)), mode };
             if i == 0 {
                 let (att, st) = (row.a_l_db - row.a_r_db, row.l_db - row.r_db);
                 if st.abs() > STUCK_DB {
@@ -443,13 +482,38 @@ fn stuck_phase(rm: &mut Remote, cfg: &Config, chans: &[u8], rec: &Recorder, old:
             }
             let _ = tx.send(Event::Row(row));
         }
-        let (d, chn) = selected(&d, chn, &sel);
-        let _ = tx.send(Event::Take(format!("rfx_stuck_{}_{step}", if stereo.is_some() { "stereo".into() } else { old.to_string() }),
+        let (d, chn) = kept(&d, chn, &sel, on, rec.rate as usize);
+        let v_tag = mode.map(|m| format!("mode{m}_")).unwrap_or_default();
+        let _ = tx.send(Event::Take(format!("rfx_stuck_{}_{v_tag}{step}", if stereo.is_some() { "stereo".into() } else { old.to_string() }),
                                     d, chn, rec.rate));
     }
     log(format!("RFX stuck pan after {what}: {clicks} of {} notes started off-centre, {stuck} stayed off-centre.",
                 cfg.stuck_notes));
     probe_report(rm, cfg, &format!("after the test notes ({what})"), None, tx);
+    Ok(())
+}
+
+/// SysEx parameter 195 = 32: stock sends; ignored by build 4
+const NEUTRAL: i32 = 32;
+
+fn set_param(rm: &mut Remote, v: i32) -> Result<(), String> {
+    rm.set(195, v)?;
+    sleep(30);
+    Ok(())
+}
+
+/// Checks that the firmware is the RfxMode test build: every mode must read back as 0x52465830 + mode (probe 18).
+fn check_mode_firmware(rm: &mut Remote) -> Result<(), String> {
+    let mut ok = true;
+    for m in (0..RFX_MODES.len() as i32).rev() {
+        set_param(rm, NEUTRAL + m)?; // ends in stock
+        ok &= probe(rm, 18) == Some(0x5246_5830 + m as u32);
+    }
+    if !ok {
+        set_param(rm, NEUTRAL)?;
+        return Err("The RFX repair test needs the \"EOS 4.71-b2 b4 RfxMode\" firmware (the E4 did not answer the mode \
+                    setting). Clear that option to run the normal test.".into());
+    }
     Ok(())
 }
 
@@ -499,10 +563,12 @@ fn probe_report(rm: &mut Remote, cfg: &Config, when: &str, old: Option<i32>, tx:
     let invalid = pans.get(&-129).copied().unwrap_or(0);
     let at_old = old.map(|o| format!(", last RFX pan = {o}: {}", pans.get(&o).copied().unwrap_or(0))).unwrap_or_default();
     let at_c = pans.get(&0).copied().unwrap_or(0);
+    // the RfxMode build gave up the live-orphan count for room and always reads 0
+    let live = if cfg.rfx_modes { "not counted".into() } else { (b & 0xFFFF).to_string() };
     send(format!(
-        "RFX probe {when}: E-mu orphan counters {} / {} / {}, live orphan partners {}; {read} channels: {ty}; \
+        "RFX probe {when}: E-mu orphan counters {} / {} / {}, live orphan partners {live}; {read} channels: {ty}; \
          last RFX pan 0: {at_c}{at_old}, not yet written: {invalid}",
-        a >> 16, a & 0xFFFF, b >> 16, b & 0xFFFF
+        a >> 16, a & 0xFFFF, b >> 16
     ));
 }
 
@@ -526,5 +592,15 @@ mod tests {
         let (k, n) = selected(&d, 4, &[2, 3, 2, 0, 9]);
         assert_eq!(n, 3);
         assert_eq!(k, vec![2.0, 3.0, 0.0, 12.0, 13.0, 10.0, 22.0, 23.0, 20.0]);
+    }
+
+    #[test]
+    fn saved_take_is_trimmed_around_the_onset() {
+        // 1 channel at 1000 Hz, 2000 frames, onset at frame 500: keep frames 480..1550
+        let d: Vec<f32> = (0..2000).map(|f| f as f32).collect();
+        let (k, n) = kept(&d, 1, &[0], 500, 1000);
+        assert_eq!((n, k.len(), k[0], *k.last().unwrap()), (1, 1070, 480.0, 1549.0));
+        // onset near the end: clipped to the take
+        assert_eq!(kept(&d, 1, &[0], 1900, 1000).0.len(), 120);
     }
 }
